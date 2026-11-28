@@ -192,6 +192,16 @@ func (s sources) appendArticle(ctx context.Context, layout *pdfLayout, article a
 		if err != nil {
 			return err
 		}
+		// The publisher returns HTTP 200 for its explicit missing-page screen.
+		// Preserve the catalogue title and URL, and disclose the missing text;
+		// other parsing failures still fail so incomplete articles aren't hidden.
+		missing := false
+		for _, title := range nodes(doc, "title") {
+			missing = strings.TrimSpace(nodeText(title)) == "找不到页面了"
+			if missing {
+				break
+			}
+		}
 		if pageNumber == 1 {
 			title := article.title
 			if headings := nodes(doc, "h1"); len(headings) > 0 {
@@ -211,6 +221,9 @@ func (s sources) appendArticle(ctx context.Context, layout *pdfLayout, article a
 				return err
 			}
 			layout.y += 10
+		}
+		if missing {
+			return layout.text("原文页面显示找不到页面，正文无法获取。", bodyFace, 11, "", false)
 		}
 		body := articleBody(doc)
 		if body == nil {

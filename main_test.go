@@ -102,6 +102,23 @@ func newFixture(t *testing.T) (*fixture, sources) {
 	return f, src
 }
 
+// A publisher missing-page response must produce an issue, while an unknown
+// page layout must still fail instead of silently omitting article content.
+func TestGenerateMissingArticle(t *testing.T) {
+	f, src := newFixture(t)
+	catalog := "https://www.qstheory.cn/eight.htm"
+	entry := issue{issueKey: issueKey{2026, 8}, Catalog: &catalog}
+	f.set("www.qstheory.cn/article.htm", 200, `<title>找不到页面了</title>`)
+	var output bytes.Buffer
+	if count, err := src.generate(context.Background(), entry, &output); err != nil || count != 2 || output.Len() == 0 {
+		t.Fatalf("missing page: count=%d bytes=%d err=%v", count, output.Len(), err)
+	}
+	f.set("www.qstheory.cn/article.htm", 200, `<title>未知页面</title>`)
+	if _, err := src.generate(context.Background(), entry, &bytes.Buffer{}); err == nil {
+		t.Fatal("unknown page layout must fail")
+	}
+}
+
 func call(t *testing.T, src sources, args ...string) (map[string]json.RawMessage, int) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
