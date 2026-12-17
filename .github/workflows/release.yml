@@ -1,0 +1,90 @@
+name: Release qiushi Skill
+
+# A push publishes the tip of that push. Tags created by the release and
+# commits on other branches never start another publication.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Serialize rapid pushes without interrupting an upload or dropping the
+# previous pending run when several commits arrive together.
+concurrency:
+  group: qiushi-main-release
+  queue: max
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      # Pin the official actions and keep repository credentials out of Git.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Test and package
+        run: |
+          go test -race ./...
+          go vet ./...
+          sh scripts/build-skill.sh
+          sh scripts/test-skill.sh
+          bash scripts/test-release.sh
+      # Pass only the tested ZIP and its checksum to every following job.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skill
+          path: |
+            bin/skills/qiushi-skill.zip
+            bin/skills/SHA256SUMS
+          if-no-files-found: error
+          overwrite: true
+
+  smoke:
+    needs: build
+    strategy:
+      # The build already ran the Linux x64 binary. Exercise the other five
+      # launchers natively, using an invalid issue to avoid network requests.
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: skill
+      - if: runner.os != 'Windows'
+        run: |
+          unzip -q qiushi-skill.zip
+          code=0
+          result=$(sh qiushi/scripts/run.sh download --year 2025 --issue 25) || code=$?
+          test "$code" = 2
+          echo "$result" | grep -q '"code":"INVALID_ARGUMENT"'
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive qiushi-skill.zip -DestinationPath .
+          $result = & .\qiushi\scripts\run.cmd download --year 2025 --issue 25
+          if ($LASTEXITCODE -ne 2 -or ($result | ConvertFrom-Json).error.code -ne 'INVALID_ARGUMENT') { throw 'Launcher failed' }
+          exit 0
+
+  publish:
+    needs: smoke
+    runs-on: ubuntu-24.04
+    # Only this job can create a tag and publish attachments.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: skill
+          path: bin/skills
+      - name: Publish tested archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-skill.sh

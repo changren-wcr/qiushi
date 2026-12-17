@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 )
 
@@ -48,13 +47,15 @@ func (store outputStore) lock(ctx context.Context, key issueKey) (*os.File, erro
 		return nil, err
 	}
 	for {
-		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return lock, nil
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+		// Both platforms use a nonblocking attempt so the same cancellation
+		// and retry loop applies on Windows as well as on Unix.
+		acquired, err := tryIssueLock(lock)
+		if err != nil {
 			lock.Close()
 			return nil, err
+		}
+		if acquired {
+			return lock, nil
 		}
 		select {
 		case <-ctx.Done():

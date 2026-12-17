@@ -293,6 +293,32 @@ func TestBodyParagraphIndentation(t *testing.T) {
 	}
 }
 
+// Each supported OS must release the lock on close and honor cancellation
+// while a second download is blocked. Test without accessing the network.
+func TestIssueLockCancellationAndReuse(t *testing.T) {
+	store := outputStore{state: t.TempDir()}
+	key := issueKey{2026, 7}
+	first, err := store.lock(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	second, err := store.lock(ctx, key)
+	first.Close()
+	if second != nil || err != context.Canceled {
+		t.Fatalf("contended lock: got %v, %v", second, err)
+	}
+	// A bounded wait also catches an OS adapter that leaks its lock.
+	ctx, cancel = context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	again, err := store.lock(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Close()
+}
+
 func TestConcurrentOriginalAndTransientFailure(t *testing.T) {
 	f, src := newFixture(t)
 	dir := t.TempDir()

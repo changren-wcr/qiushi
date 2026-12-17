@@ -1,0 +1,4 @@
+interface:
+  display_name: "《求是》期刊"
+  short_description: "按年份和期号查询、下载或增量同步《求是》杂志，优先获取官方原版 PDF"
+  default_prompt: "使用 $qiushi 查询最新一期《求是》，下载 PDF 并告诉我是否为官方原版。"

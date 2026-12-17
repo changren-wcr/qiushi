@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"image"
@@ -20,15 +19,6 @@ import (
 	"github.com/signintech/gopdf"
 	"golang.org/x/net/html"
 )
-
-// Keep the serif prose and bold sans headings from the original's visual
-// hierarchy. Both static TrueType faces are embedded for headless Agents.
-//
-//go:embed fonts/QiushiSerifSC-Regular.ttf
-var serifFont []byte
-
-//go:embed fonts/QiushiSansSC-Bold.ttf
-var headingFont []byte
 
 const (
 	bodyFace    = "QiushiSerifSC-Regular"
@@ -63,10 +53,9 @@ func (s sources) generate(ctx context.Context, entry issue, output io.Writer) (i
 
 	layout := pdfLayout{}
 	layout.pdf.Start(gopdf.Config{PageSize: *gopdf.PageSizeA4})
-	if err := layout.pdf.AddTTFFontData(bodyFace, serifFont); err != nil {
-		return 0, err
-	}
-	if err := layout.pdf.AddTTFFontData(headingFace, headingFont); err != nil {
+	// The standalone CLI embeds both faces. The universal Skill shares one
+	// copy across targets while preserving the same layout and face names.
+	if err := addFonts(&layout.pdf); err != nil {
 		return 0, err
 	}
 	layout.newPage()
